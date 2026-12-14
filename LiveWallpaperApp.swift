@@ -18,6 +18,7 @@
 
 import SwiftUI
 import AppKit
+import Combine
 import ApplicationServices
 import ServiceManagement
 
@@ -25,118 +26,136 @@ let sharedEngine = WallpaperEngine.shared()
 
 @main
 struct LiveWallpaperApp: App {
-    
+
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
-            Settings { EmptyView() }
+        Settings { EmptyView() }
     }
-        
+
 }
 
 
+@MainActor
+final class WallpaperWindowState: ObservableObject {
+    @Published var showingSettings = false
+    @Published var showMenuBarIcon = UserDefaults.standard.object(
+        forKey: UserDefaultsKeys.showMenuBarIcon) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showMenuBarIcon, forKey: UserDefaultsKeys.showMenuBarIcon) }
+    }
+}
+
 class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
+    private var menuBarObservation: AnyCancellable?
     var window: NSWindow?
-    
+    private let windowState = WallpaperWindowState()
+
     let engine = sharedEngine
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        
         NSApp.setActivationPolicy(.accessory)
+        menuBarObservation = windowState.$showMenuBarIcon
+            .removeDuplicates()
+            .sink { [weak self] visible in self?.setMenuBarIcon(visible) }
 
-        
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "play.desktopcomputer", accessibilityDescription: "Live Wallpaper")
-        }
-
-        
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: NSLocalizedString("Show window", comment: ""), action: #selector(showWindow), keyEquivalent: "s"))
-        menu.addItem(NSMenuItem(title: NSLocalizedString("Hide window", comment: ""), action: #selector(hideWindow), keyEquivalent: "h"))
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: NSLocalizedString("Quit", comment: ""), action: #selector(quit), keyEquivalent: "q"))
-        statusItem.menu = menu
-
-        // // Create main window with ContentView
-        // window = NSWindow(
-        //     contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-        //     styleMask: [.titled, .closable, .resizable, .fullSizeContentView,.borderless],
-        //     backing: .buffered,
-        //     defer: false
-        // )
-        // //hide titlebar
-        // //window.titleVisibility = .hidden
-        // window.titlebarAppearsTransparent = true
-        // window.isMovableByWindowBackground = true
-        // window.toolbarStyle = .unified
-        
-        // window.center()
-        // window.contentView = NSHostingView(rootView: ContentView())
-        // window.title = "LiveWallpaper"
-        // window.isReleasedWhenClosed = false
-        // // Menu-bar agent: do not force the config window on every launch
-        // // (LaunchAgents / login items would keep reopening it).
-        // window.orderOut(nil)
-        
         if !hasAccessibilityAccess() {
             requestAccessibilityAccess()
         }
-
-        
         if !isLoginItemEnabled() {
             setLoginItem(enabled: true)
         }
-        
 
-        
+        // A manual launch must provide a way in even with no status item.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let launchReason = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue
+        let backgroundLaunch = [keyAELaunchedAsLogInItem, keyAELaunchedAsServiceItem].contains {
+            event?.paramDescriptor(forKeyword: $0) != nil || launchReason == $0
+        }
+        if !windowState.showMenuBarIcon && !backgroundLaunch &&
+            !CommandLine.arguments.contains("--background") {
+            showWindow()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    private func setMenuBarIcon(_ visible: Bool) {
+        if !visible {
+            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+            statusItem = nil
+            return
+        }
+        guard statusItem == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = NSImage(systemSymbolName: "play.desktopcomputer",
+                                     accessibilityDescription: "LiveWallpaper")
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: NSLocalizedString("Show window", comment: ""), action: #selector(showWindow), keyEquivalent: "s"))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("Hide window", comment: ""), action: #selector(hideWindow), keyEquivalent: "h"))
+        menu.addItem(NSMenuItem(title: NSLocalizedString("Settings", comment: "") + "…",
+                                action: #selector(showSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: NSLocalizedString("Quit", comment: ""), action: #selector(quit), keyEquivalent: "q"))
+        item.menu = menu
+        statusItem = item
     }
 
     private func makeWindow() -> NSWindow {
         let w = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .borderless],
+            styleMask: [.titled, .closable, .resizable],
             backing: .buffered,
             defer: false
         )
-        w.titlebarAppearsTransparent = true
-        w.isMovableByWindowBackground = true
-        w.toolbarStyle = .unified
+        w.collectionBehavior.insert(.moveToActiveSpace)
+        w.toolbarStyle = .unifiedCompact
+        w.contentMinSize = NSSize(width: 600, height: 440)
         w.center()
-        w.contentView = NSHostingView(rootView: ContentView())
+        w.contentView = NSHostingView(rootView: ContentView(windowState: windowState))
         w.title = "LiveWallpaper"
         w.isReleasedWhenClosed = false
         w.delegate = self
         return w
-        
     }
-
 
     @objc func showWindow() {
-         if window == nil {
-            window = makeWindow()
-        }
+        if window == nil { window = makeWindow() }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        
+        window?.attachedSheet?.makeKeyAndOrderFront(nil)
     }
 
+    @objc func showSettings() {
+        showWindow()
+        windowState.showingSettings = true
+    }
 
-   @objc func hideWindow() {
-       
+    @objc func hideWindow() {
         window?.close()
     }
 
-func windowWillClose(_ notification: Notification) {
-    window?.contentView = nil
-    window = nil
-    ThumbnailCache.shared.clearCache()
-    ThumbnailCache.shared.tearDownObservers()
-}
+    func windowWillClose(_ notification: Notification) {
+        windowState.showingSettings = false
+        window?.contentView = nil
+        window = nil
+        ThumbnailCache.shared.clearCache()
+        ThumbnailCache.shared.tearDownObservers()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        engine?.terminateApplication()
+    }
 
     @objc func quit() {
-        engine?.terminateApplication()
         NSApp.terminate(nil)
     }
 }
@@ -166,4 +185,3 @@ func setLoginItem(enabled: Bool) {
         print("❌ Failed to update login items")
     }
 }
-

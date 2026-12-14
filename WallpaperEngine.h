@@ -84,6 +84,7 @@
 -(void)updateVolume:(double) value;
 -(void)updateScaleMode:(NSInteger) mode;
 -(void)updateFPS:(double) value;
+- (void)updateAutoPause:(BOOL)enabled;
 -(void)updateSpeed:(double) value;
 - (void)videoNativeFPSForURL:(NSURL *)url
                   completion:(void (^)(double fps))completion;

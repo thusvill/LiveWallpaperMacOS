@@ -37,7 +37,9 @@ git clone --single-branch --branch ObjectiveC https://github.com/thusvill/LiveWa
 > 
 > `xattr -d com.apple.quarantine /Applications/LiveWallpaper.app` 
 
-Click the "OpenInFinder" button and it'll open a folder, you can place wallpapers in it.
+Open **Settings → General** to choose your wallpaper folder. You can also type a path and press Return. The arrow button opens the folder in Finder.
+
+Turn off **Show in menu bar** to hide the icon. Open LiveWallpaper again from Applications or a launcher to bring the window back. Closing the window keeps the wallpaper running. When the icon is hidden, **Quit** is available in General.
 
 > [!NOTE]
 > No dots should be contained in the file name, except the dot for extension!
@@ -67,6 +69,7 @@ Post bugs with result of following command.
 > ![lockscreen](./asset/lockscreen.png)
 
 > ![settings](./asset/settings.png)
+> ![playback](./asset/settings-playback.png)
 
 > https://github.com/user-attachments/assets/36fb169e-b7cc-4489-9459-dab07c8dd2c6
 
