@@ -1357,6 +1357,14 @@ static NSString *folderPath = nil;
           CFSTR("com.live.wallpaper.volumeChanged"), NULL, NULL, true);
     }
 
+- (void)updateAutoPause:(BOOL)enabled {
+  [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"pauseOnAppFocus"];
+  [[NSUserDefaults standardUserDefaults] synchronize];
+  CFNotificationCenterPostNotification(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      CFSTR("com.live.wallpaper.autoPauseChanged"), NULL, NULL, true);
+}
+
 - (void)updateScaleMode:(NSInteger)mode {
   NSInteger clamped = mode;
   if (clamped < 0 || clamped > 4)

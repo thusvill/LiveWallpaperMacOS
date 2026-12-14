@@ -22,130 +22,15 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Compatibility Bridge
-struct VisualEffectView: NSViewRepresentable {
-    var material: NSVisualEffectView.Material
-    var blendingMode: NSVisualEffectView.BlendingMode = .withinWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-    }
-}
-
-extension View {
-    @ViewBuilder
-    func compatibleGlass(
-        material: NSVisualEffectView.Material = .headerView, cornerRadius: CGFloat = 16
-    ) -> some View {
-        if #available(macOS 20.0, *) {
-            self.background(
-                VisualEffectView(material: material)
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-            )
-        } else {
-            self.background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-        }
-    }
-}
-
-// MARK: - String Localization Extension
-extension String {
-    var localized: String {
-        return NSLocalizedString(self, comment: "")
-    }
-}
-
-// MARK: - Language Manager
-class LanguageManager: ObservableObject {
-    static let shared = LanguageManager()
-
-    @Published var currentLanguage: String {
-        didSet {
-            UserDefaults.standard.set(currentLanguage, forKey: UserDefaultsKeys.appLanguage)
-            UserDefaults.standard.set([currentLanguage], forKey: "AppleLanguages")
-            UserDefaults.standard.synchronize()
-        }
-    }
-
-    var availableLanguages: [(code: String, name: String)] {
-        [
-            ("auto", "system_language".localized),
-            ("zh-Hans", "简体中文"),
-            ("en", "English"),
-        ]
-    }
-
-    private init() {
-        let saved = UserDefaults.standard.string(forKey: UserDefaultsKeys.appLanguage) ?? "auto"
-        self.currentLanguage = saved
-    }
-
-    func localizedString(_ key: String) -> String {
-        let language =
-            currentLanguage == "auto" ? Locale.preferredLanguages.first ?? "en" : currentLanguage
-        guard
-            let path = Bundle.main.path(forResource: language, ofType: "lproj")
-                ?? Bundle.main.path(
-                    forResource: language.components(separatedBy: "-").first, ofType: "lproj"),
-            let bundle = Bundle(path: path)
-        else {
-            return NSLocalizedString(key, comment: "")
-        }
-        return NSLocalizedString(key, tableName: nil, bundle: bundle, comment: "")
-    }
-}
-
-// MARK: - Localization
 enum L {
-    static let selectWallpaperFolder = NSLocalizedString("📁", comment: "")
-    static let generating = NSLocalizedString("Generating...", comment: "")
-    static let settings = NSLocalizedString("Settings", comment: "")
-    static let wallpaperFolder = NSLocalizedString("Wallpaper folder", comment: "")
-    static let selectFolderEmoji = NSLocalizedString("📁", comment: "")
-    static let showInFinder = NSLocalizedString("📂", comment: "")
-    static let videoScalingMode = NSLocalizedString("Video scaling mode", comment: "")
-    static let scaleFill = NSLocalizedString("Scale fill", comment: "")
-    static let scaleFit = NSLocalizedString("Scale fit", comment: "")
-    static let scaleStretch = NSLocalizedString("Scale stretch", comment: "")
-    static let scaleCenter = NSLocalizedString("Scale center", comment: "")
-    static let scaleHeightFill = NSLocalizedString("Scale height fill", comment: "")
-    static let randomOnStartup = NSLocalizedString("Random on startup", comment: "")
-    static let randomOnLid = NSLocalizedString("Random on lid", comment: "")
-    static let pauseWhenActive = NSLocalizedString("Pause when active", comment: "")
-    static let videoVolume = NSLocalizedString("Video volume", comment: "")
-    static let videoFPS = NSLocalizedString("video_fps", comment: "")
-    static let videoFPSNativeFormat = NSLocalizedString("video_fps_native_format", comment: "")
-    static let playbackSpeed = NSLocalizedString("playback_speed", comment: "")
-    static let playbackSpeedFormat = NSLocalizedString("playback_speed_format", comment: "")
-    static let optimizeCodecs = NSLocalizedString("Optimize codecs", comment: "")
-    static let optimize = NSLocalizedString("Optimize", comment: "")
-    static let clearCache = NSLocalizedString("Clear cache", comment: "")
-    static let clearCacheButton = NSLocalizedString("Clear cache", comment: "")
-    static let resetUserData = NSLocalizedString("Reset userdata", comment: "")
-    static let reset = NSLocalizedString("Reset", comment: "")
-    static let selectFolderTitle = NSLocalizedString("Select folder title", comment: "")
+    static let selectFolderTitle = NSLocalizedString("Choose folder", comment: "")
     static let choose = NSLocalizedString("Choose", comment: "")
-    static let selectFolderOrType = NSLocalizedString("Select folder or type", comment: "")
-    static let wallpaperRotation = NSLocalizedString("Wallpaper rotation", comment: "")
-    static let rotationType = NSLocalizedString("Wallpaper rotation type", comment: "")
-    static let vinttageBar = NSLocalizedString(
-        "Vignette bar (Reapply the wallpaper after change)", comment: "")
-
-    static let rotationDelay = NSLocalizedString("Wallpaper rotation delay", comment: "")
+    static let generating = NSLocalizedString("Generating...", comment: "")
 }
 
 // MARK: - UserDefaults Keys
 enum UserDefaultsKeys {
+    static let launchAtLogin = "LaunchAtLogin"
     static let wallpaperFolder = "WallpaperFolder"
     static let scaleMode = "scale_mode"
     static let randomOnStartup = "random"
@@ -154,7 +39,6 @@ enum UserDefaultsKeys {
     static let volumePercentage = "wallpapervolumeprecentage"
     static let playbackFPS = "wallpaperfps"
     static let playbackSpeed = "wallpaperspeed"
-    static let launchAtLogin = "LaunchAtLogin"
     static let appLanguage = "app_language"
     static let vignetteBar = "vinttage_bar"
     static let rotation = "rotation"
@@ -166,108 +50,49 @@ enum UserDefaultsKeys {
 // MARK: - Main Content View
 struct ContentView: View {
     @StateObject private var viewModel = WallpaperViewModel()
-    @State private var showSettings = false
+    @ObservedObject var windowState: WallpaperWindowState
     @StateObject private var displayManager = DisplayManager()
 
-    @Environment(\.dismiss) private var dismiss
-    
-
     var body: some View {
-
-        ZStack {
-
-            VStack(spacing: 0) {
-                Spacer(minLength: 20)
-                ToolbarView(showSettings: $showSettings, onReload: { viewModel.reloadContent() })
-                    .padding(.horizontal).padding(.top, 24).padding(.bottom, 12)
-
-                ZStack(alignment: .bottom) {
-                    VideoGridView(
-                        videos: viewModel.videos, viewModel: viewModel,
-                        onVideoSelect: { video in
-                            viewModel.startWallpaper(
-                                video: video, displays: Array(displayManager.selectedDisplays))
-                        }
-                    )
-                    .padding(.horizontal, 24).padding(.bottom, 24)
-
-                    DisplayDockView(
-                        displays: displayManager.displays,
-                        selectedDisplays: $displayManager.selectedDisplays
-                    )
-                    .padding(.bottom, 20)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Wallpapers").font(.headline)
+                Spacer()
+                Button { viewModel.reloadContent() } label: { Image(systemName: "arrow.clockwise") }
+                    .help("Reload")
+                    .accessibilityLabel("Reload")
+                Button { windowState.showingSettings = true } label: { Image(systemName: "gearshape") }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .help("Settings")
+                    .accessibilityLabel("Settings")
             }
-
-            .ignoresSafeArea(.all)
-            .compatibleGlass(cornerRadius: 16)
-            .frame(minWidth: 600, minHeight: 250)
-            .onAppear {
-    ThumbnailCache.shared.setUpObservers()
-    viewModel.loadDisplays()
-    viewModel.reloadContent()
-}
-            .onDisappear {
-    // Proactively tear down heavy resources before ARC collects the views.
-    displayManager.tearDown()
-    viewModel.tearDown()
-}
-
-            if showSettings {
-
-                Color.black.opacity(0.3)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        showSettings = false
-
-                    }
-
-                SettingsView(viewModel: viewModel)
-                    .shadow(radius: 3)
-                    .cornerRadius(15)
-                    .onTapGesture {}
-                    .animation(.easeInOut, value: showSettings)
+            .padding(.horizontal, 18).padding(.vertical, 10)
+            Divider()
+            VideoGridView(videos: viewModel.videos, viewModel: viewModel) { video in
+                viewModel.startWallpaper(video: video, displays: Array(displayManager.selectedDisplays))
             }
-
-        }.animation(.easeInOut, value: showSettings)
-    }
-}
-
-// MARK: - Toolbar View
-struct ToolbarView: View {
-    @Binding var showSettings: Bool
-    let onReload: () -> Void
-
-    var body: some View {
-        HStack {
-            Spacer()
-
-            if #available(macOS 26.0, *) {
-                Button(action: onReload) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16))
-                }
-                .buttonStyle(.glass)
-            } else {
-                Button(action: onReload) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 16))
-                }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            ScrollView(.horizontal) {
+                DisplayDockView(displays: displayManager.displays,
+                                selectedDisplays: $displayManager.selectedDisplays)
+                    .padding(.vertical, 6)
             }
-
-            if #available(macOS 26.0, *) {
-                Button(action: { showSettings = true }) {
-                    Image(systemName: "gear")
-                        .font(.system(size: 16))
-                }
-                .buttonStyle(.glass)
-            } else {
-                Button(action: { showSettings = true }) {
-                    Image(systemName: "gear")
-                        .font(.system(size: 16))
-                }
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            .contentMargins(.horizontal, 10)
+            .scrollClipDisabled()
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(isPresented: $windowState.showingSettings) { SettingsView(viewModel: viewModel) }
+        .onAppear {
+            ThumbnailCache.shared.setUpObservers()
+            viewModel.loadDisplays()
+            viewModel.reloadContent()
+        }
+        .onDisappear {
+            displayManager.tearDown()
+            viewModel.tearDown()
         }
     }
 }
@@ -297,7 +122,7 @@ struct VideoGridView: View {
                         viewModel.reloadContent()
                     }
                 } label: {
-                    Text(L.selectWallpaperFolder)
+                    Text(L.selectFolderTitle)
                         .font(.system(size: 14, weight: .medium))
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
@@ -468,455 +293,282 @@ struct DisplayButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Spacer()
                 Text(display.getDisplayName()).font(.system(size: 12, weight: .bold)).lineLimit(1)
                 Text(display.getResolution()).font(.system(size: 10)).foregroundStyle(.secondary)
-                Spacer()
             }
-            .frame(width: 200, height: 80)
-            .foregroundStyle(.primary)
+            .frame(width: 184, height: 48)
+            .background(isSelected ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isSelected ? Color.accentColor : Color(nsColor: .separatorColor)))
             .contentShape(Rectangle())
-            .background {
-                if #available(macOS 26.0, *) {
-                    Color.clear.glassEffect(
-                        .regular.interactive(), in: .rect(cornerRadius: isSelected ? 26 : 20))
-                } else {
-                    VisualEffectView(material: isSelected ? .selection : .headerView)
-                        .clipShape(RoundedRectangle(cornerRadius: isSelected ? 26 : 20))
-                }
-            }
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(
-                        Color.yellow, lineWidth: 2)
-                }
-            }
         }
         .buttonStyle(.plain)
-        .scaleEffect(isSelected ? 1.03 : 1.0)
-        .shadow(
-            color: isSelected ? Color.yellow.opacity(0.45) : Color.black.opacity(0.15),
-            radius: isSelected ? 20 : 10, y: 8
-        )
-        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-// MARK: - Settings View
+// MARK: - Settings
 struct SettingsView: View {
     @ObservedObject var viewModel: WallpaperViewModel
     @Environment(\.dismiss) private var dismiss
-    @State private var showFolderPicker = false
-    @AppStorage(UserDefaultsKeys.scaleMode) var scaleMode: Int = 0
-    @State private var localMinutes: Int = 60
-    @State private var isShowingView = true
+    @State private var page = 0
+    @State private var folderDraft = ""
+    @State private var confirmReset = false
+    @State private var languageChanged = false
+    @AppStorage(UserDefaultsKeys.appLanguage) private var language = "auto"
+    @AppStorage(UserDefaultsKeys.scaleMode) private var scaleMode = 0
+    @AppStorage(UserDefaultsKeys.randomOnStartup) private var randomOnStartup = false
+    @AppStorage(UserDefaultsKeys.randomOnLid) private var randomOnWake = false
+    @AppStorage(UserDefaultsKeys.pauseOnAppFocus) private var pauseOnFocus = false
+    @AppStorage(UserDefaultsKeys.vignetteBar) private var vignette = false
+    @AppStorage(UserDefaultsKeys.rotation) private var rotation = false
+    @AppStorage(UserDefaultsKeys.rtype) private var order = 1
+    @AppStorage(UserDefaultsKeys.rdelay) private var delay = 60
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-
-            // Header
+        VStack(spacing: 0) {
             HStack {
-                Text(L.settings)
-                    .font(.title2)
-                    .fontWeight(.bold)
-
+                Text("Settings").font(.title3.bold())
+                Spacer()
+                Button("Done") { dismiss() }
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
+            Picker("Settings", selection: $page) {
+                Text("General").tag(0)
+                Text("Playback").tag(1)
+                Text("Rotation").tag(2)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .padding(.bottom, 12)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // Folder Selection
-                    SettingRow(title: L.wallpaperFolder) {
-                        HStack {
-                            TextField(L.selectFolderOrType, text: $viewModel.folderPath)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 200)
-                            Button(action: selectFolder) {
-                                //Image(systemName: "folder.fill")
-                                Image("openfolder").resizable().frame(width: 23, height: 23)
-                            }
-                            Button(action: openInFinder) {
-                                Image("folder").resizable().frame(width: 23, height: 23)
-                            }
-                            
-                            
-                        }
-                    }
-
-                    Divider()
-
-                    // Scale Mode
-                    SettingRow(title: L.videoScalingMode) {
-
-                        Picker("", selection: $scaleMode) {
-                            Text(L.scaleFill).tag(0)
-                            Text(L.scaleFit).tag(1)
-                            Text(L.scaleStretch).tag(2)
-                            Text(L.scaleCenter).tag(3)
-                            Text(L.scaleHeightFill).tag(4)
-                        }
-                        .onChange(of: scaleMode) {
-
-                            viewModel.engine.updateScaleMode(scaleMode)
-                        }
-
-                    }
-
-                    Divider()
-
-                    // Language Selection
-                    SettingRow(title: NSLocalizedString("App language", comment: "")) {
-                        Picker(
-                            "",
-                            selection: Binding(
-                                get: { LanguageManager.shared.currentLanguage },
-                                set: { newValue in
-                                    LanguageManager.shared.currentLanguage = newValue
-                                    let alert = NSAlert()
-                                    alert.messageText = NSLocalizedString(
-                                        "language_changed_title", comment: "")
-                                    alert.informativeText = NSLocalizedString(
-                                        "language_changed_message", comment: "")
-                                    alert.alertStyle = .informational
-                                    alert.addButton(withTitle: NSLocalizedString("ok", comment: ""))
-                                    alert.runModal()
-                                }
-                            )
-                        ) {
-                            Text(NSLocalizedString("system_language", comment: "")).tag("auto")
-                            Text("简体中文").tag("zh-Hans")
-                            Text("English").tag("en")
-                        }
-                        .pickerStyle(.menu)
-                        .frame(width: 150)
-                    }
-
-                    Divider()
-
-                    // Random Wallpaper on Startup
-                    SettingRow(title: L.randomOnStartup) {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: {
-                                    UserDefaults.standard.bool(
-                                        forKey: UserDefaultsKeys.randomOnStartup)
-                                },
-                                set: {
-                                    UserDefaults.standard.set(
-                                        $0, forKey: UserDefaultsKeys.randomOnStartup)
-                                }
-                            )
-                        )
-                        .toggleStyle(.switch)
-                    }
-
-                    // Random Wallpaper on Wakeup
-                    SettingRow(title: L.randomOnLid) {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: {
-                                    UserDefaults.standard.bool(forKey: UserDefaultsKeys.randomOnLid)
-                                },
-                                set: {
-                                    UserDefaults.standard.set(
-                                        $0, forKey: UserDefaultsKeys.randomOnLid)
-                                }
-                            )
-                        )
-                        .toggleStyle(.switch)
-                    }
-
-                    // Auto-Pause When App is Active
-                    SettingRow(title: L.pauseWhenActive) {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: {
-                                    UserDefaults.standard.bool(
-                                        forKey: UserDefaultsKeys.pauseOnAppFocus)
-                                },
-                                set: {
-                                    UserDefaults.standard.set(
-                                        $0, forKey: UserDefaultsKeys.pauseOnAppFocus)
-                                }
-                            )
-                        )
-                        .toggleStyle(.switch)
-                    }
-
-                    //Vinttage Bar
-                    SettingRow(title: L.vinttageBar) {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: {
-                                    UserDefaults.standard.bool(forKey: UserDefaultsKeys.vignetteBar)
-                                },
-                                set: {
-                                    UserDefaults.standard.set(
-                                        $0, forKey: UserDefaultsKeys.vignetteBar)
-                                }
-                            )
-                        )
-                        .toggleStyle(.switch)
-                    }
-
-                    Divider()
-
-                    SettingRow(title: L.wallpaperRotation) {
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: {
-                                    UserDefaults.standard.bool(forKey: UserDefaultsKeys.rotation)
-                                },
-                                set: { newValue in
-                                    guard let engine = sharedEngine else { return }
-
-                                    engine.isrotationrunning = newValue
-                                    if newValue {
-
-                                        engine.startWallpaperRotation()
-
-                                    } else {
-                                        engine.stopWallpaperRotation()
-                                    }
-                                    UserDefaults.standard.set(
-                                        newValue, forKey: UserDefaultsKeys.rotation)
-                                }
-                            )
-                        ).toggleStyle(.switch)
-
-                    }
-
-                    SettingRow(title: L.rotationDelay) {
-                        HStack(spacing: 8) {
-                            // 1. The Typeable Field
-                            TextField("", value: $localMinutes, format: .number)
-                                .textFieldStyle(.plain)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 40)  // Keeps it compact
-                                .onSubmit {
-                                    // Ensure the typed value stays within your bounds
-                                    localMinutes = min(max(localMinutes, 1), 1440)
-                                }
-
-                            // 2. The Stepper (with an empty label)
-                            Stepper("", value: $localMinutes, in: 1...1440, step: 4)
-                                .labelsHidden()  // This hides the extra space Stepper usually takes
-                                .onChange(of: localMinutes) { newValue in
-                                    let seconds = Int32(newValue * 60)
-                                    let previous = sharedEngine?.rotationDelay ?? seconds
-                                    sharedEngine?.rotationDelay = seconds
-                                    UserDefaults.standard.set(
-                                        Int(seconds), forKey: UserDefaultsKeys.rdelay)
-                                    print("Delay updated to: \(sharedEngine?.rotationDelay ?? 0)")
-                                    // NSTimer keeps the interval it was created with. Opening
-                                    // settings writes the current value back, so only a real
-                                    // change should rebuild the running timer.
-                                    if seconds != previous,
-                                        UserDefaults.standard.bool(forKey: UserDefaultsKeys.rotation)
-                                    {
-                                        sharedEngine?.startWallpaperRotation()
-                                    }
-                                }
-
-                            // 3. The Formatted Unit
-                            Text(formatTime(localMinutes))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .fixedSize()
-                        }
-
-                    }
-
-                    .onAppear {
-                        if let engine = sharedEngine {
-                            localMinutes =
-                                UserDefaults.standard.integer(forKey: UserDefaultsKeys.rdelay) / 60
-                        }
-                    }
-
-                    if let engine = sharedEngine {
-                        SettingRow(title: L.rotationType) {
-                            Picker(
-                                "",
-                                selection: Binding(
-                                    get: { engine.rotationType },
-                                    set: { newValue in
-                                        engine.rotationType = newValue
-
-                                    }
-                                )
-                            ) {
-                                Text("Sequential").tag(RotationType.sequential)
-                                Text("Random").tag(RotationType.random)
-                            }
-                            .onChange(of: engine.rotationType) {
-                                if engine.rotationType == RotationType.sequential {
-                                    UserDefaults.standard.set(1, forKey: UserDefaultsKeys.rtype)
-                                } else {
-                                    UserDefaults.standard.set(2, forKey: UserDefaultsKeys.rtype)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .frame(width: 150)
-                        }
-                    } else {
-                        Text("Engine Loading...")  // Or EmptyView()
-                    }
-
-                    Divider()
-
-                    // Video Volume
-                    SettingRow(title: L.videoVolume) {
-                        HStack {
-                            Slider(value: $viewModel.volume, in: 0...100, step: 1)
-                                .frame(width: 200)
-                                .onChange(of: viewModel.volume) { newValue in
-                                    sharedEngine?.updateVolume(newValue)
-                                }
-                            Text("\(Int(viewModel.volume))%")
-                                .frame(width: 60, alignment: .leading)
-                                .monospacedDigit()
-                        }
-                    }
-
-                    // Video FPS
-                    SettingRow(title: L.videoFPS) {
-                        HStack {
-                            Slider(
-                                value: $viewModel.playbackFPS,
-                                in: viewModel.minFPS...viewModel.maxFPS,
-                                step: 1
-                            )
-                            .frame(width: 200)
-                            .onChange(of: viewModel.playbackFPS) { newValue in
-                                sharedEngine?.updateFPS(newValue)
-                            }
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("\(Int(viewModel.playbackFPS)) FPS")
-                                    .monospacedDigit()
-                                if viewModel.videoNativeFPS > 0 {
-                                    Text(
-                                        String(
-                                            format: L.videoFPSNativeFormat,
-                                            Int(viewModel.videoNativeFPS))
-                                    )
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                }
-                            }
-                            .frame(width: 80, alignment: .leading)
-                        }
-                    }
-                    
-                    SettingRow(title: L.playbackSpeed) {
-                        HStack {
-                            Slider(
-                                value: $viewModel.playbackSpeed,
-                                in: 0.0...1.0,
-                                step: 0.1
-                            )
-                            .frame(width: 200)
-                            .onChange(of: viewModel.playbackSpeed) { newValue in
-                                sharedEngine?.updateSpeed(newValue)
-                            }
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text("\(Int(viewModel.playbackSpeed)) speed")
-                                    .monospacedDigit()
-                                if viewModel.playbackSpeed > 1 {
-                                    Text(
-                                        String(
-                                            format: L.playbackSpeedFormat,
-                                            Int(viewModel.nativePlaybackSpeed))
-                                    )
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                }
-                            }
-                            .frame(width: 80, alignment: .leading)
-                        }
-                    }
-
-                    Divider()
-
-                    // Optimize Videos
-                    SettingRow(title: L.optimizeCodecs) {
-                        Button(L.optimize) {
-                            viewModel.optimizeVideos()
-                        }
-                        .disabled(true)
-                    }
-
-                    // Clear Cache
-                    SettingRow(title: L.clearCache) {
-                        Button(L.clearCacheButton) {
-                            viewModel.clearCache()
-                        }
-                    }
-
-                    // Reset User Data
-                    SettingRow(title: L.resetUserData) {
-                        Button(L.reset) {
-                            viewModel.resetUserData()
-                        }
+                VStack(spacing: 12) {
+                    switch page {
+                    case 1: playback
+                    case 2: rotationOptions
+                    default: general
                     }
                 }
-                .padding()
+                .padding(1)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(20)
+        .frame(width: 554, height: 378)
+        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        .onAppear { folderDraft = viewModel.folderPath }
+        .onExitCommand { dismiss() }
+        .alert("Reset settings?", isPresented: $confirmReset) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset", role: .destructive) {
+                viewModel.engine.stopWallpaperRotation()
+                viewModel.resetUserData()
+                dismiss()
             }
         }
-        .padding()
-        .frame(width: 600, height: 500)
-        .background(.ultraThinMaterial)
-        .compatibleGlass(cornerRadius: 1)
-
-    }
-    func formatTime(_ totalMinutes: Int) -> String {
-        let h = totalMinutes / 60
-        let m = totalMinutes % 60
-        if h > 0 {
-            return "\(h)h \(m)m"
+        .alert("Restart LiveWallpaper to change the language.", isPresented: $languageChanged) {
+            Button("OK") {}
         }
-        return "\(m) min"
+    }
+
+    @ViewBuilder private var general: some View {
+        group {
+            row("Wallpaper folder") {
+                HStack(spacing: 8) {
+                    TextField("Wallpaper folder", text: $folderDraft)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .truncationMode(.middle)
+                        .help(viewModel.folderPath)
+                        .onSubmit {
+                            let path = (folderDraft as NSString).expandingTildeInPath
+                            var directory: ObjCBool = false
+                            if FileManager.default.fileExists(atPath: path, isDirectory: &directory),
+                               directory.boolValue {
+                                applyFolder(path)
+                            } else {
+                                folderDraft = viewModel.folderPath
+                                NSSound.beep()
+                            }
+                        }
+                    Button { selectFolder() } label: { Image(systemName: "folder.badge.plus") }
+                        .help("Choose folder")
+                        .accessibilityLabel("Choose folder")
+                    Button {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: viewModel.folderPath, isDirectory: true))
+                    } label: { Image(systemName: "arrow.up.forward.square") }
+                    .help("Show in Finder")
+                    .accessibilityLabel("Show in Finder")
+                }
+            }
+            Divider()
+            choice("Language", selection: $language) {
+                Text("System default").tag("auto")
+                Text("Русский").tag("ru")
+                Text("English").tag("en")
+                Text("简体中文").tag("zh-Hans")
+            }
+            .onChange(of: language) {
+                if language == "auto" {
+                    UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+                } else {
+                    UserDefaults.standard.set([language], forKey: "AppleLanguages")
+                }
+                languageChanged = true
+            }
+        }
+        HStack {
+            Button("Clear cache") { viewModel.clearCache() }
+            Spacer()
+            Button("Reset settings…", role: .destructive) { confirmReset = true }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder private var playback: some View {
+        group {
+            choice("Video scaling", selection: $scaleMode) {
+                Text("Fill").tag(0)
+                Text("Fit").tag(1)
+                Text("Stretch").tag(2)
+                Text("Center").tag(3)
+                Text("Fill height").tag(4)
+            }
+            .onChange(of: scaleMode) { viewModel.engine.updateScaleMode(scaleMode) }
+            Divider()
+            slider("Volume", value: $viewModel.volume, range: 0...100, step: 1,
+                   label: "\(Int(viewModel.volume))%", apply: viewModel.engine.updateVolume)
+            slider("Frame rate", value: $viewModel.playbackFPS,
+                   range: viewModel.minFPS...viewModel.maxFPS, step: 1,
+                   label: "\(Int(viewModel.playbackFPS.rounded())) FPS", apply: viewModel.engine.updateFPS)
+            slider("Speed", value: $viewModel.playbackSpeed, range: 0.25...4, step: 0.05,
+                   label: viewModel.playbackSpeed.formatted(.number.precision(.fractionLength(1...2))) + "×",
+                   apply: viewModel.engine.updateSpeed)
+        }
+        group {
+            toggle("Pause when another app is active", isOn: $pauseOnFocus)
+                .onChange(of: pauseOnFocus) { viewModel.engine.updateAutoPause(pauseOnFocus) }
+            Divider()
+            toggle("Darken the menu bar", isOn: $vignette,
+                   note: "Takes effect when you reapply the wallpaper.")
+        }
+    }
+
+    @ViewBuilder private var rotationOptions: some View {
+        group {
+            toggle("Random wallpaper on launch", isOn: $randomOnStartup)
+            Divider()
+            toggle("Random wallpaper on wake", isOn: $randomOnWake)
+        }
+        group {
+            toggle("Rotate wallpapers", isOn: $rotation)
+                .onChange(of: rotation) {
+                    if rotation { viewModel.engine.startWallpaperRotation() }
+                    else { viewModel.engine.stopWallpaperRotation() }
+                }
+            Divider()
+            row("Interval") {
+                let minutes = Binding<Int>(
+                    get: { max(1, delay / 60) },
+                    set: { delay = min(max($0, 1), 1440) * 60 }
+                )
+                TextField("Minutes", value: minutes, format: .number.grouping(.never))
+                    .labelsHidden().multilineTextAlignment(.trailing).frame(width: 64)
+                    .textFieldStyle(.roundedBorder)
+                Text("min")
+                Stepper("Minutes", value: minutes, in: 1...1440).labelsHidden()
+            }
+            .onChange(of: delay) {
+                viewModel.engine.rotationDelay = Int32(delay)
+                if rotation { viewModel.engine.startWallpaperRotation() }
+            }
+            Divider()
+            choice("Order", selection: $order) {
+                Text("Sequential").tag(1)
+                Text("Random").tag(2)
+            }
+            .onChange(of: order) {
+                viewModel.engine.rotationType = order == 2 ? .random : .sequential
+            }
+        }
+    }
+
+    private func row<Content: View>(_ title: LocalizedStringKey,
+                                     note: LocalizedStringKey? = nil,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+            Spacer(minLength: 4)
+            content()
+        }
+        .frame(minHeight: 24)
+    }
+
+    private func toggle(_ title: LocalizedStringKey, isOn: Binding<Bool>,
+                        note: LocalizedStringKey? = nil) -> some View {
+        row(title, note: note) {
+            Toggle(title, isOn: isOn).labelsHidden().fixedSize()
+        }
+    }
+
+    private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10, content: content)
+            .toggleStyle(.switch)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
+    }
+
+    private func choice<Value: Hashable, Content: View>(
+        _ title: LocalizedStringKey, selection: Binding<Value>, @ViewBuilder options: () -> Content
+    ) -> some View {
+        row(title) {
+            Picker(title, selection: selection, content: options)
+                .labelsHidden().pickerStyle(.menu).frame(width: 180, alignment: .trailing)
+        }
+    }
+
+    private func slider(_ title: LocalizedStringKey, value: Binding<Double>,
+                        range: ClosedRange<Double>, step: Double, label: String,
+                        apply: @escaping (Double) -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(title).frame(width: 146, alignment: .leading)
+            Slider(value: Binding(get: { value.wrappedValue }, set: {
+                let snapped = min(range.upperBound, max(range.lowerBound, ($0 / step).rounded() * step))
+                guard snapped != value.wrappedValue else { return }
+                value.wrappedValue = snapped
+                apply(snapped)
+            }), in: range) { Text(title) }
+            .labelsHidden()
+            Text(label).monospacedDigit().frame(width: 74, alignment: .trailing)
+        }
     }
 
     private func selectFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
         panel.title = L.selectFolderTitle
         panel.prompt = L.choose
-
+        panel.directoryURL = URL(fileURLWithPath: viewModel.folderPath, isDirectory: true)
         if panel.runModal() == .OK, let url = panel.url {
-            viewModel.folderPath = url.path
-            sharedEngine?.selectFolder(url.path)
-            viewModel.reloadContent()
+            applyFolder(url.path)
         }
     }
 
-    private func openInFinder() {
-        if let url = URL(string: "file://\(viewModel.folderPath)") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-}
-
-// MARK: - Setting Row
-struct SettingRow<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .frame(width: 200, alignment: .leading)
-            content
-            Spacer()
-        }
+    private func applyFolder(_ path: String) {
+        viewModel.engine.selectFolder(path)
+        viewModel.folderPath = viewModel.engine.getFolderPath()
+        folderDraft = viewModel.folderPath
+        viewModel.reloadContent()
     }
 }
 
@@ -1043,7 +695,6 @@ class WallpaperViewModel: ObservableObject {
     @Published var playbackFPS: Double = 30.0
     @Published var videoNativeFPS: Double = 0.0
     @Published var playbackSpeed: Double = 1.0
-    @Published var nativePlaybackSpeed: Double = 1.0
 
     private var currentReloadID = UUID()
     private let reloadIDLock = NSLock()
@@ -1068,6 +719,8 @@ class WallpaperViewModel: ObservableObject {
         pauseOnAppFocus = defaults.bool(forKey: UserDefaultsKeys.pauseOnAppFocus)
         volume = Double(defaults.float(forKey: UserDefaultsKeys.volumePercentage))
         vinttageBar = defaults.bool(forKey: UserDefaultsKeys.vignetteBar)
+        let speed = defaults.double(forKey: UserDefaultsKeys.playbackSpeed)
+        playbackSpeed = speed > 0 ? min(max(speed, 0.25), 4) : 1
         // 0 = "native"; resolved into a concrete value once the video's
         // nominal FPS is probed in refreshNativeFPS().
         playbackFPS = defaults.double(forKey: UserDefaultsKeys.playbackFPS)
@@ -1220,7 +873,7 @@ func reloadContent() {
 }
 
 #Preview {
-    ContentView()
+    ContentView(windowState: WallpaperWindowState())
 }
 
 #Preview {
