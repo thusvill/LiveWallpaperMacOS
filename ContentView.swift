@@ -31,6 +31,7 @@ enum L {
 // MARK: - UserDefaults Keys
 enum UserDefaultsKeys {
     static let launchAtLogin = "LaunchAtLogin"
+    static let showMenuBarIcon = "showMenuBarIcon"
     static let wallpaperFolder = "WallpaperFolder"
     static let scaleMode = "scale_mode"
     static let randomOnStartup = "random"
@@ -84,7 +85,9 @@ struct ContentView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .sheet(isPresented: $windowState.showingSettings) { SettingsView(viewModel: viewModel) }
+        .sheet(isPresented: $windowState.showingSettings) {
+            SettingsView(viewModel: viewModel, showMenuBarIcon: $windowState.showMenuBarIcon)
+        }
         .onAppear {
             ThumbnailCache.shared.setUpObservers()
             viewModel.loadDisplays()
@@ -311,6 +314,7 @@ struct DisplayButton: View {
 // MARK: - Settings
 struct SettingsView: View {
     @ObservedObject var viewModel: WallpaperViewModel
+    @Binding var showMenuBarIcon: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
     @State private var folderDraft = ""
@@ -365,6 +369,7 @@ struct SettingsView: View {
             Button("Reset", role: .destructive) {
                 viewModel.engine.stopWallpaperRotation()
                 viewModel.resetUserData()
+                showMenuBarIcon = true
                 dismiss()
             }
         }
@@ -375,6 +380,9 @@ struct SettingsView: View {
 
     @ViewBuilder private var general: some View {
         group {
+            toggle("Show in menu bar", isOn: $showMenuBarIcon,
+                   note: "Open LiveWallpaper again to access this window.")
+            Divider()
             row("Wallpaper folder") {
                 HStack(spacing: 8) {
                     TextField("Wallpaper folder", text: $folderDraft)
@@ -420,6 +428,11 @@ struct SettingsView: View {
             }
         }
         HStack {
+            if !showMenuBarIcon {
+                Button("Quit") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q", modifiers: .command)
+                Spacer()
+            }
             Button("Clear cache") { viewModel.clearCache() }
             Spacer()
             Button("Reset settings…", role: .destructive) { confirmReset = true }
@@ -877,5 +890,5 @@ func reloadContent() {
 }
 
 #Preview {
-    SettingsView(viewModel: WallpaperViewModel())
+    SettingsView(viewModel: WallpaperViewModel(), showMenuBarIcon: .constant(false))
 }
