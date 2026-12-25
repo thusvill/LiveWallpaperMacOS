@@ -28,6 +28,11 @@ enum L {
     static let generating = NSLocalizedString("Generating...", comment: "")
 }
 
+private enum AppTheme {
+    static let yellow = Color.yellow
+    static let neonYellow = Color(red: 1, green: 0.9, blue: 0.05)
+}
+
 // MARK: - UserDefaults Keys
 enum UserDefaultsKeys {
     static let launchAtLogin = "LaunchAtLogin"
@@ -55,39 +60,59 @@ struct ContentView: View {
     @StateObject private var displayManager = DisplayManager()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Wallpapers").font(.headline)
-                Spacer()
-                Button { viewModel.reloadContent() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("Reload")
-                    .accessibilityLabel("Reload")
-                Button { windowState.showingSettings = true } label: { Image(systemName: "gearshape") }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .help("Settings")
-                    .accessibilityLabel("Settings")
+        ZStack {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Wallpapers").font(.headline)
+                    Spacer()
+                    Button { viewModel.reloadContent() } label: { Image(systemName: "arrow.clockwise") }
+                        .help("Reload")
+                        .accessibilityLabel("Reload")
+                    Button { windowState.showingSettings = true } label: { Image(systemName: "gearshape") }
+                        .keyboardShortcut(",", modifiers: .command)
+                        .help("Settings")
+                        .accessibilityLabel("Settings")
+                }
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                Divider()
+                VideoGridView(videos: viewModel.videos, viewModel: viewModel) { video in
+                    viewModel.startWallpaper(video: video, displays: Array(displayManager.selectedDisplays))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 18).padding(.vertical, 10)
-            Divider()
-            VideoGridView(videos: viewModel.videos, viewModel: viewModel) { video in
-                viewModel.startWallpaper(video: video, displays: Array(displayManager.selectedDisplays))
+            .background(Color(nsColor: .windowBackgroundColor))
+            .overlay(alignment: .bottom) {
+                GeometryReader { geometry in
+                    ScrollView(.horizontal) {
+                        DisplayDockView(displays: displayManager.displays,
+                                        selectedDisplays: $displayManager.selectedDisplays)
+                            .frame(minWidth: geometry.size.width, alignment: .center)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollClipDisabled()
+                    .background(Color.clear)
+                }
+                .frame(height: 70)
+                .background(Color.clear)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            ScrollView(.horizontal) {
-                DisplayDockView(displays: displayManager.displays,
-                                selectedDisplays: $displayManager.selectedDisplays)
-                    .padding(.vertical, 6)
+
+            if windowState.showingSettings {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { windowState.showingSettings = false }
+                    .transition(.opacity)
+                    .zIndex(1)
+
+                SettingsView(viewModel: viewModel,
+                             showMenuBarIcon: $windowState.showMenuBarIcon,
+                             isPresented: $windowState.showingSettings)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+                    .zIndex(2)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .contentMargins(.horizontal, 10)
-            .scrollClipDisabled()
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .sheet(isPresented: $windowState.showingSettings) {
-            SettingsView(viewModel: viewModel, showMenuBarIcon: $windowState.showMenuBarIcon)
-        }
+        .animation(.spring(response: 0.36, dampingFraction: 0.88),
+                   value: windowState.showingSettings)
         .onAppear {
             ThumbnailCache.shared.setUpObservers()
             viewModel.loadDisplays()
@@ -139,10 +164,14 @@ struct VideoGridView: View {
                             onVideoSelect(video)
                         }
                         .id(video.id)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 82)
+                .animation(.spring(response: 0.36, dampingFraction: 0.88),
+                           value: videos.map(\.id))
             }
         }
     }
@@ -270,7 +299,7 @@ struct DisplayDockView: View {
                     display: display,
                     isSelected: selectedDisplays.contains(display.screen)
                 ) {
-                    withAnimation(.easeOut(duration: 0.25)) {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                         if selectedDisplays.contains(display.screen) {
                             selectedDisplays.remove(display.screen)
                         } else {
@@ -279,6 +308,7 @@ struct DisplayDockView: View {
                     }
                 }
                 .matchedGeometryEffect(id: display.screen, in: namespace)
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
             }
         }
         .padding(.horizontal, 8)
@@ -296,14 +326,29 @@ struct DisplayButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Text(display.getDisplayName()).font(.system(size: 12, weight: .bold)).lineLimit(1)
-                Text(display.getResolution()).font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(display.getDisplayName())
+                    .font(.system(size: 12, weight: .bold))
+                    .lineLimit(1)
+                    .foregroundStyle(isSelected ? Color.black : Color.primary)
+                Text(display.getResolution())
+                    .font(.system(size: 10))
+                    .foregroundStyle(isSelected ? Color.black : Color.secondary)
             }
             .frame(width: 184, height: 48)
-            .background(isSelected ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor),
-                        in: RoundedRectangle(cornerRadius: 10))
+            .background {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(isSelected
+                                ? AppTheme.yellow
+                                : Color(nsColor: .controlBackgroundColor).opacity(0.22))
+                    }
+            }
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isSelected ? Color.accentColor : Color(nsColor: .separatorColor)))
+                .strokeBorder(isSelected ? AppTheme.neonYellow : Color(nsColor: .separatorColor)))
+            .shadow(color: AppTheme.neonYellow.opacity(isSelected ? 0.48 : 0),
+                    radius: isSelected ? 10 : 0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -315,7 +360,7 @@ struct DisplayButton: View {
 struct SettingsView: View {
     @ObservedObject var viewModel: WallpaperViewModel
     @Binding var showMenuBarIcon: Bool
-    @Environment(\.dismiss) private var dismiss
+    @Binding var isPresented: Bool
     @State private var page = 0
     @State private var folderDraft = ""
     @State private var confirmReset = false
@@ -335,16 +380,14 @@ struct SettingsView: View {
             HStack {
                 Text("Settings").font(.title3.bold())
                 Spacer()
-                Button("Done") { dismiss() }
+                Button("Done") { isPresented = false }
             }
             .padding(.bottom, 14)
-            Picker("Settings", selection: $page) {
-                Text("General").tag(0)
-                Text("Playback").tag(1)
-                Text("Rotation").tag(2)
+            HStack(spacing: 6) {
+                settingsTab("General", page: 0)
+                settingsTab("Playback", page: 1)
+                settingsTab("Rotation", page: 2)
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
             .padding(.bottom, 12)
 
             ScrollView {
@@ -356,26 +399,54 @@ struct SettingsView: View {
                     }
                 }
                 .padding(1)
+                .id(page)
+                .transition(.opacity)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .animation(.easeInOut(duration: 0.2), value: page)
         }
         .padding(20)
         .frame(width: 554, height: 378)
-        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
         .onAppear { folderDraft = viewModel.folderPath }
-        .onExitCommand { dismiss() }
+        .onExitCommand { isPresented = false }
         .alert("Reset settings?", isPresented: $confirmReset) {
             Button("Cancel", role: .cancel) {}
             Button("Reset", role: .destructive) {
                 viewModel.engine.stopWallpaperRotation()
                 viewModel.resetUserData()
                 showMenuBarIcon = true
-                dismiss()
+                isPresented = false
             }
         }
         .alert("Restart LiveWallpaper to change the language.", isPresented: $languageChanged) {
             Button("OK") {}
         }
+    }
+
+    private func settingsTab(_ title: LocalizedStringKey, page tabPage: Int) -> some View {
+        let isSelected = page == tabPage
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                page = tabPage
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .background(Color(nsColor: .controlBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(isSelected ? AppTheme.neonYellow : Color(nsColor: .separatorColor),
+                                  lineWidth: isSelected ? 1 : 0.5))
+                .shadow(color: AppTheme.neonYellow.opacity(isSelected ? 0.48 : 0),
+                        radius: isSelected ? 7 : 0)
+                .animation(.easeInOut(duration: 0.2), value: isSelected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder private var general: some View {
@@ -527,7 +598,10 @@ struct SettingsView: View {
     private func toggle(_ title: LocalizedStringKey, isOn: Binding<Bool>,
                         note: LocalizedStringKey? = nil) -> some View {
         row(title, note: note) {
-            Toggle(title, isOn: isOn).labelsHidden().fixedSize()
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .fixedSize()
+                .tint(AppTheme.yellow)
         }
     }
 
@@ -561,6 +635,7 @@ struct SettingsView: View {
                 apply(snapped)
             }), in: range) { Text(title) }
             .labelsHidden()
+            .tint(AppTheme.yellow)
             Text(label).monospacedDigit().frame(width: 74, alignment: .trailing)
         }
     }
@@ -890,5 +965,7 @@ func reloadContent() {
 }
 
 #Preview {
-    SettingsView(viewModel: WallpaperViewModel(), showMenuBarIcon: .constant(false))
+    SettingsView(viewModel: WallpaperViewModel(),
+                 showMenuBarIcon: .constant(false),
+                 isPresented: .constant(true))
 }
