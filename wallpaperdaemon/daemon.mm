@@ -40,6 +40,7 @@
 @property(strong) NSMutableArray<AVPlayerLooper *> *loopers;
 @property(nonatomic, assign) BOOL autoPauseEnabled;
 @property(nonatomic, assign) BOOL wasPlayingBeforeSleep;
+@property(nonatomic, assign) BOOL wasPlayingBeforeSystemSleep;
 @property(nonatomic, assign) BOOL screen_locked;
 @property(strong) NSTimer *checkTimer;
 
@@ -79,6 +80,8 @@
                  targetScreen:(NSScreen *)targetScreen
                   targetUUID:(NSString *)uuid;
 - (void)checkAndUpdatePlaybackState;
+- (void)resumePlayersPausedBySystem;
+- (void)startAllPlayers;
 - (void)handleDisplayReconfiguration;
 - (void)reassertDesktopWindowGeometry;
 - (void)ensureStaticFrameExists;
@@ -178,6 +181,10 @@ static void DisplayReconfigCallback(CGDirectDisplayID display,
     [wsnc addObserver:self
              selector:@selector(screensDidWake:)
                  name:NSWorkspaceDidWakeNotification
+               object:nil];
+    [wsnc addObserver:self
+             selector:@selector(screensWillSleep:)
+                 name:NSWorkspaceWillSleepNotification
                object:nil];
 
     [[NSNotificationCenter defaultCenter]
@@ -401,9 +408,20 @@ static void DisplayReconfigCallback(CGDirectDisplayID display,
       dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
       dispatch_get_main_queue(), ^{
         [self reassertDesktopWindowGeometry];
-        [self resumeAllPlayers];
+        BOOL wasPlayingBeforeSleep = self.wasPlayingBeforeSystemSleep;
+        self.wasPlayingBeforeSystemSleep = NO;
         [self checkAndUpdatePlaybackState];
+        if (wasPlayingBeforeSleep && !self.playbackPaused) {
+          [self resumePlayersPausedBySystem];
+        }
       });
+}
+
+- (void)screensWillSleep:(NSNotification *)note {
+  self.wasPlayingBeforeSystemSleep =
+      self.screen_locked ? self.wasPlayingBeforeSleep : !self.playbackPaused;
+  NSLog(@"[Daemon] System sleep - saving playback intent: %@",
+        self.wasPlayingBeforeSystemSleep ? @"playing" : @"paused");
 }
 
 - (void)screenParametersChanged:(NSNotification *)note {
@@ -820,13 +838,11 @@ static void DisplayReconfigCallback(CGDirectDisplayID display,
 }
 
 - (void)screenLocked:(NSNotification *)note {
-  self.wasPlayingBeforeSleep = (_players.firstObject.rate > 0);
+  self.wasPlayingBeforeSleep = !self.playbackPaused;
   NSLog(@"[Daemon] Screen locked - saving playback state: %@",
         self.wasPlayingBeforeSleep ? @"playing" : @"paused");
   self.screen_locked = true;
-  for (AVQueuePlayer *player in _players) {
-    [player pause];
-  }
+  [self pauseAllPlayers];
 }
 
 - (void)screenUnlocked:(NSNotification *)note {
@@ -1387,11 +1403,30 @@ static const struct { double num; double den; } kNiceRatios[10] = {
   if (!self.playbackPaused)
     return;
 
+  [self startAllPlayers];
+}
+
+- (void)resumePlayersPausedBySystem {
+  if (_players.count == 0 || self.playbackPaused)
+    return;
+
+  BOOL hasSystemPausedPlayer = NO;
+  for (AVQueuePlayer *player in _players) {
+    if (player.rate == 0 &&
+        player.timeControlStatus == AVPlayerTimeControlStatusPaused) {
+      hasSystemPausedPlayer = YES;
+      break;
+    }
+  }
+  if (hasSystemPausedPlayer)
+    [self startAllPlayers];
+}
+
+- (void)startAllPlayers {
   for (AVQueuePlayer *player in _players) {
     player.actionAtItemEnd = AVPlayerActionAtItemEndAdvance;
     [player playImmediatelyAtRate:self.targetPlaybackRate];
   }
-
   CFTimeInterval resumeTime = CACurrentMediaTime();
   for (AVPlayerLayer *layer in _playerLayers) {
     CFTimeInterval pausedTime = layer.timeOffset;
