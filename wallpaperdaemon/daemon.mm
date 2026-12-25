@@ -357,7 +357,7 @@ static void DisplayReconfigCallback(CGDirectDisplayID display,
   window.releasedWhenClosed = NO;
   window.animationBehavior = NSWindowAnimationBehaviorNone;
   if ([window respondsToSelector:@selector(setSharingType:)]) {
-    window.sharingType = NSWindowSharingNone;
+    window.sharingType = NSWindowSharingReadOnly;
   }
   // Do not accept key / main — never steal focus from fullscreen apps.
   window.canHide = NO;
