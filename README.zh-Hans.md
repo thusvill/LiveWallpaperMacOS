@@ -33,7 +33,9 @@
 >
 > `xattr -d com.apple.quarantine /Applications/LiveWallpaper.app`
 
-点击 “OpenInFinder” 按钮会打开一个文件夹，你可以把壁纸文件放进去。
+打开「设置 → 通用」选择壁纸文件夹，也可以输入路径并按回车键。点击箭头按钮即可在访达中打开该文件夹。
+
+关闭「在菜单栏中显示」即可隐藏图标。从「应用程序」或启动器再次打开 LiveWallpaper 即可显示窗口。关闭窗口后壁纸仍会继续播放。图标隐藏时，可以在「通用」中点击「退出」。
 
 > [!NOTE]
 > 文件名中不要包含多个点号（扩展名的点号除外）！
@@ -56,6 +58,7 @@
 > ![lockscreen](./asset/lockscreen.png)
 
 > ![settings](./asset/settings.png)
+> ![playback](./asset/settings-playback.png)
 
 > https://github.com/user-attachments/assets/36fb169e-b7cc-4489-9459-dab07c8dd2c6
 
