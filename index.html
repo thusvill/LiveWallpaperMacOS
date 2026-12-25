@@ -1509,7 +1509,15 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
 
             if (Array.isArray(releases) && releases.length > 0) {
                 releasesContainer.innerHTML = '';
-                releases.slice(0, 5).forEach(release => {
+                const sortedReleases = [...releases]
+                    .filter(release => !release.draft && !release.prerelease)
+                    .sort((a, b) => {
+                        const aDate = new Date(a.published_at || a.created_at).getTime();
+                        const bDate = new Date(b.published_at || b.created_at).getTime();
+                        return bDate - aDate;
+                    });
+
+                sortedReleases.slice(0, 5).forEach(release => {
                     const date = new Date(release.published_at).toLocaleDateString('en-US', {
                         year: 'numeric', month: 'long', day: 'numeric'
                     });
@@ -1547,7 +1555,7 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
                             .join('<br>')
                         : 'No description provided.';
 
-                    const isLatest = releases[0].id === release.id;
+                    const isLatest = sortedReleases[0].id === release.id;
                     const latestBadge = isLatest
                         ? `<span style="background:var(--primary);color:#000;font-size:0.7rem;font-weight:700;padding:3px 10px;border-radius:10px;margin-left:12px;vertical-align:middle;">LATEST</span>`
                         : '';
