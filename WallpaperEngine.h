@@ -101,6 +101,7 @@
 - (void)startWallpaperRotation;
 - (void)stopWallpaperRotation;
 - (void)restoreSessionAfterLaunch;
+- (void)refreshWallpapers;
 
 
 

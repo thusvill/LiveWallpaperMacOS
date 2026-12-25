@@ -100,6 +100,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: NSLocalizedString("Show window", comment: ""), action: #selector(showWindow), keyEquivalent: "s"))
         menu.addItem(NSMenuItem(title: NSLocalizedString("Hide window", comment: ""), action: #selector(hideWindow), keyEquivalent: "h"))
+        let refreshItem = NSMenuItem(title: NSLocalizedString("Refresh", comment: ""),
+                                     action: #selector(refreshWallpapers),
+                                     keyEquivalent: "")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
         menu.addItem(NSMenuItem(title: NSLocalizedString("Settings", comment: "") + "…",
                                 action: #selector(showSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
@@ -141,6 +146,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func hideWindow() {
         window?.close()
+    }
+
+    @objc func refreshWallpapers() {
+        engine?.refreshWallpapers()
     }
 
     func windowWillClose(_ notification: Notification) {

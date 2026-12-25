@@ -38,6 +38,11 @@ extern char **environ;
 
 static NSString *folderPath = nil;
 
+@interface WallpaperEngine ()
+- (void)prepareWallpapersForUnconfiguredDisplays;
+- (void)reapplyCurrentWallpapers;
+@end
+
 @implementation WallpaperEngine {
 @private
   dispatch_queue_t _wallpaperQueue;
@@ -117,6 +122,7 @@ static NSString *folderPath = nil;
     if (randomStartup) {
       [self randomWallpapersLid];
     } else {
+      [self prepareWallpapersForUnconfiguredDisplays];
       for (const Display &display : displays) {
         if (display.videoPath.empty())
           continue;
@@ -242,6 +248,75 @@ static NSString *folderPath = nil;
 - (void)screensDidChange:(NSNotification *)note {
   NSLog(@"Screens changed");
   ScanDisplays();
+  [self prepareWallpapersForUnconfiguredDisplays];
+  [self reapplyCurrentWallpapers];
+}
+
+- (void)refreshWallpapers {
+  [self checkWallpapers];
+  [self prepareWallpapersForUnconfiguredDisplays];
+  [self reapplyCurrentWallpapers];
+}
+
+- (void)prepareWallpapersForUnconfiguredDisplays {
+  const std::list<Display> savedDisplays = SaveSystem::Load();
+  NSFileManager *fileManager = [NSFileManager defaultManager];
+  auto availableSavedPathForUUID =
+      [&savedDisplays, fileManager](const std::string &uuid) -> NSString * {
+    for (const Display &savedDisplay : savedDisplays) {
+      if (savedDisplay.uuid != uuid || savedDisplay.videoPath.empty())
+        continue;
+      NSString *path =
+          [NSString stringWithUTF8String:savedDisplay.videoPath.c_str()];
+      if (path.length && [fileManager fileExistsAtPath:path])
+        return path;
+    }
+    return nil;
+  };
+
+  NSNumber *mainDisplayNumber =
+      [[NSScreen mainScreen] deviceDescription][@"NSScreenNumber"];
+  CGDirectDisplayID mainDisplayID =
+      mainDisplayNumber ? (CGDirectDisplayID)mainDisplayNumber.unsignedIntValue
+                        : kCGNullDirectDisplay;
+  NSString *mainWallpaperPath = nil;
+  for (const Display &display : displays) {
+    if (display.screen != mainDisplayID)
+      continue;
+    if (!display.videoPath.empty()) {
+      NSString *path = [NSString stringWithUTF8String:display.videoPath.c_str()];
+      if (path.length && [fileManager fileExistsAtPath:path])
+        mainWallpaperPath = path;
+    }
+    if (!mainWallpaperPath)
+      mainWallpaperPath = availableSavedPathForUUID(display.uuid);
+    break;
+  }
+
+  for (Display &display : displays) {
+    if (display.screen == kCGNullDirectDisplay)
+      continue;
+
+    NSString *currentPath = display.videoPath.empty()
+                                ? nil
+                                : [NSString stringWithUTF8String:
+                                                   display.videoPath.c_str()];
+    if (currentPath.length && [fileManager fileExistsAtPath:currentPath])
+      continue;
+
+    NSString *path = availableSavedPathForUUID(display.uuid);
+    if (!path && display.screen != mainDisplayID)
+      path = mainWallpaperPath;
+    if (!path)
+      continue;
+
+    display.videoPath = std::string(path.UTF8String);
+    NSLog(@"Restoring wallpaper for display %@: %@",
+          [NSString stringWithUTF8String:display.uuid.c_str()], path);
+  }
+}
+
+- (void)reapplyCurrentWallpapers {
   // Restore each display's own video path (not a single global current path).
   for (Display display : displays) {
     if (display.videoPath.empty())
@@ -251,6 +326,11 @@ static NSString *folderPath = nil;
       continue;
     NSString *path =
         [NSString stringWithUTF8String:display.videoPath.c_str()];
+    if (!path.length ||
+        ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+      NSLog(@"Skip missing current wallpaper: %@", path);
+      continue;
+    }
     [self startWallpaperWithPath:path onDisplays:@[ @(displayID) ]];
   }
 }

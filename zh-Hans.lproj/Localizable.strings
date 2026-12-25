@@ -70,6 +70,7 @@
 // Wallpaper window and preferences
 "Show window" = "显示窗口";
 "Hide window" = "隐藏窗口";
+"Refresh" = "刷新";
 "Quit" = "退出";
 "Choose folder" = "选择文件夹";
 "Choose" = "选择";
