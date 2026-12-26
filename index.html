@@ -1160,6 +1160,21 @@
             color: #f87171;
         }
 
+        .github-quota-status {
+            position: fixed;
+            right: 12px;
+            bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+            z-index: 250;
+            padding: 5px 8px;
+            color: rgba(161, 161, 161, 0.72);
+            background: rgba(0, 0, 0, 0.68);
+            border: 1px solid rgba(161, 161, 161, 0.14);
+            border-radius: 8px;
+            font-size: 0.72rem;
+            line-height: 1.2;
+            pointer-events: none;
+        }
+
         /* ── Animations ── */
         @keyframes fadeInUp {
             from { opacity: 0; transform: translateY(30px); }
@@ -1534,13 +1549,17 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
         </div>
     </footer>
 
+    <div id="github-quota-status" class="github-quota-status" aria-live="polite">
+        API quota: —/—
+    </div>
+
     <script>
         /* ──────────────────────────────────────────────
            GitHub Data Fetching
            Strategy:
-           1. Revalidate browser-cached data with GitHub on each page load
-           2. Try GitHub API directly, then allorigins proxy
-           3. Fall back to hardcoded values so UI is never broken
+           1. Refresh repository stats, releases, and contributor lists on page load
+           2. Cache contributor profile details in the browser for one day
+           3. Fall back to allorigins and cached data if GitHub is unavailable
         ────────────────────────────────────────────── */
 
         const REPO = 'thusvill/LiveWallpaperMacOS';
@@ -1549,7 +1568,9 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
         const PROXY = 'https://api.allorigins.win/get?url=';
 
         const GITHUB_CACHE_PREFIX = 'livewallpaper:github:v1:';
+        const GITHUB_PROFILE_CACHE_TTL = 24 * 60 * 60 * 1000;
         const _cache = new Map();
+        const _requestCache = new Map();
 
         function readGitHubCache(cacheKey) {
             let entry = _cache.get(cacheKey);
@@ -1569,8 +1590,8 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
             return entry;
         }
 
-        function writeGitHubCache(cacheKey, data, etag) {
-            const entry = { data, etag, cachedAt: Date.now() };
+        function writeGitHubCache(cacheKey, data) {
+            const entry = { data, cachedAt: Date.now() };
             _cache.set(cacheKey, entry);
             try {
                 localStorage.setItem(GITHUB_CACHE_PREFIX + cacheKey, JSON.stringify(entry));
@@ -1579,22 +1600,34 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
             }
         }
 
-        async function fetchGitHubJson(url, cacheKey) {
+        function updateGitHubQuota(headers) {
+            const remainingHeader = headers.get('X-RateLimit-Remaining');
+            const limitHeader = headers.get('X-RateLimit-Limit');
+            if (remainingHeader === null || limitHeader === null) return;
+
+            const remaining = Number(remainingHeader);
+            const limit = Number(limitHeader);
+            const status = document.getElementById('github-quota-status');
+            if (!status || !Number.isFinite(remaining) || !Number.isFinite(limit)) return;
+            status.textContent = `API quota: ${remaining}/${limit}`;
+        }
+
+        async function fetchGitHubJson(url, cacheKey, cacheTtlMs = 0) {
             const cached = readGitHubCache(cacheKey);
+            const cacheAge = cached ? Date.now() - cached.cachedAt : Infinity;
+            if (cached && cacheTtlMs > 0 && cacheAge >= 0 && cacheAge < cacheTtlMs) {
+                return cached.data;
+            }
+
             let lastError;
             try {
-                const headers = { Accept: 'application/vnd.github.v3+json' };
-                if (cached?.etag) headers['If-None-Match'] = cached.etag;
                 const res = await fetch(url, {
-                    headers
+                    headers: { Accept: 'application/vnd.github.v3+json' }
                 });
-                if (res.status === 304 && cached) {
-                    writeGitHubCache(cacheKey, cached.data, cached.etag);
-                    return cached.data;
-                }
+                updateGitHubQuota(res.headers);
                 if (res.ok) {
                     const data = await res.json();
-                    writeGitHubCache(cacheKey, data, res.headers.get('ETag'));
+                    writeGitHubCache(cacheKey, data);
                     return data;
                 }
                 lastError = new Error(`GitHub request failed (${res.status})`);
@@ -1607,7 +1640,7 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
                 if (res.ok) {
                     const wrapper = await res.json();
                     const data = JSON.parse(wrapper.contents);
-                    writeGitHubCache(cacheKey, data, null);
+                    writeGitHubCache(cacheKey, data);
                     return data;
                 }
                 lastError = new Error(`GitHub proxy request failed (${res.status})`);
@@ -1624,8 +1657,12 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
         }
 
         async function ghFetch(repo, endpoint) {
-            const url = `${GH_API}${repo}${endpoint}`;
-            return fetchGitHubJson(url, `repository:${repo}${endpoint}`);
+            const cacheKey = `repository:${repo}${endpoint}`;
+            if (!_requestCache.has(cacheKey)) {
+                const url = `${GH_API}${repo}${endpoint}`;
+                _requestCache.set(cacheKey, fetchGitHubJson(url, cacheKey));
+            }
+            return _requestCache.get(cacheKey);
         }
 
         function animateNumber(el, target) {
@@ -1701,7 +1738,11 @@ cmake .. &amp;&amp; make -j$(sysctl -n hw.ncpu)</div>
             const cacheKey = `user:${contributor.login}`;
             let request = contributorProfileRequests.get(cacheKey);
             if (!request) {
-                request = fetchGitHubJson(contributor.url, cacheKey).then(profile => {
+                request = fetchGitHubJson(
+                    contributor.url,
+                    cacheKey,
+                    GITHUB_PROFILE_CACHE_TTL
+                ).then(profile => {
                     if (!profile) throw new Error('GitHub returned no profile data');
                     return profile;
                 });
